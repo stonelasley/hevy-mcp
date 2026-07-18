@@ -18,6 +18,12 @@ export interface HevyClientOptions {
 
 export type Query = Record<string, string | number | undefined>;
 
+export interface PaginatedResult<T> {
+  items: T[];
+  total_fetched: number;
+  has_more: boolean;
+}
+
 export class HevyClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
@@ -39,6 +45,43 @@ export class HevyClient {
 
   put(path: string, body: unknown): Promise<unknown> {
     return this.request("PUT", path, { body });
+  }
+
+  /** Fetch up to `limit` items from a paged Hevy list endpoint.
+   * Always requests pageSize=10 (the API max); mixing page sizes would
+   * corrupt page numbering. */
+  async paginate<T>(
+    path: string,
+    itemsKey: string,
+    opts: { limit: number; query?: Query },
+  ): Promise<PaginatedResult<T>> {
+    const items: T[] = [];
+    let page = 1;
+    let pageCount = 1;
+    let truncatedLastPage = false;
+    let reachedEnd = false;
+    while (items.length < opts.limit && page <= pageCount) {
+      const data = (await this.get(path, {
+        ...opts.query,
+        page,
+        pageSize: 10,
+      })) as Record<string, unknown>;
+      pageCount = typeof data.page_count === "number" ? data.page_count : page;
+      const pageItems = (data[itemsKey] as T[] | undefined) ?? [];
+      if (pageItems.length === 0) {
+        reachedEnd = true;
+        break;
+      }
+      const remaining = opts.limit - items.length;
+      items.push(...pageItems.slice(0, remaining));
+      truncatedLastPage = pageItems.length > remaining;
+      page += 1;
+    }
+    return {
+      items,
+      total_fetched: items.length,
+      has_more: truncatedLastPage || (!reachedEnd && page <= pageCount),
+    };
   }
 
   private async request(
