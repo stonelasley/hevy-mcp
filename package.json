@@ -1,0 +1,37 @@
+{
+  "name": "super-hevy-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for the Hevy workout tracking API — full API coverage, tuned for serious lifters",
+  "type": "module",
+  "bin": { "super-hevy-mcp": "dist/index.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=20" },
+  "keywords": [
+    "mcp",
+    "modelcontextprotocol",
+    "hevy",
+    "workout",
+    "bodybuilding",
+    "fitness"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src tests scripts",
+    "format": "biome format --write src tests scripts",
+    "smoke": "npm run build && node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "@types/node": "^20.14.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^3.0.0"
+  }
+}
