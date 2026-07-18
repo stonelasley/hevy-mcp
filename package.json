@@ -6,7 +6,14 @@
   "bin": { "super-hevy-mcp": "dist/index.js" },
   "files": ["dist"],
   "engines": { "node": ">=20" },
-  "keywords": ["mcp", "modelcontextprotocol", "hevy", "workout", "bodybuilding", "fitness"],
+  "keywords": [
+    "mcp",
+    "modelcontextprotocol",
+    "hevy",
+    "workout",
+    "bodybuilding",
+    "fitness"
+  ],
   "license": "MIT",
   "scripts": {
     "build": "tsup",
