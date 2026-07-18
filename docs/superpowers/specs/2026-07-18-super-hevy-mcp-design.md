@@ -104,7 +104,7 @@ Hevy caps `pageSize` at 10 — the one API wart we smooth over. List tools take 
 
 ## Write Tools
 
-Input Zod schemas mirror the API request bodies (workout/routine → exercises → sets, with `exercise_template_id`, weights in kg, reps, RPE, set types `warmup`/`normal`/`failure`/`dropset`). Tool descriptions spell out units and shapes so the model constructs valid payloads first try. No extra confirmation layer — the MCP client's tool-approval flow is the safety gate.
+Input Zod schemas mirror the API request bodies (workout/routine → exercises → sets, with `exercise_template_id`, weights in kg, reps, RPE, set types `warmup`/`normal`/`failure`/`dropset`). RPE is a constrained enum: 6, 7, 7.5, 8, 8.5, 9, 9.5, 10 — the Zod schema enforces these exact values. Tool descriptions spell out units and shapes so the model constructs valid payloads first try. No extra confirmation layer — the MCP client's tool-approval flow is the safety gate.
 
 ## Error Handling
 
