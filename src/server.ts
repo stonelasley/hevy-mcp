@@ -1,0 +1,14 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { HevyClient } from "./client.js";
+import { registerUserTools } from "./tools/user.js";
+
+export const SERVER_VERSION = "0.1.0"; // keep in sync with package.json
+
+export function createServer(client: HevyClient): McpServer {
+  const server = new McpServer({
+    name: "super-hevy-mcp",
+    version: SERVER_VERSION,
+  });
+  registerUserTools(server, client);
+  return server;
+}
