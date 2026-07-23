@@ -60,11 +60,25 @@ Add to `claude_desktop_config.json`:
 | `get-body-measurement` | One measurement entry by date |
 | `create-body-measurement` | Log a new measurement entry for a date |
 | `update-body-measurement` | Replace a measurement entry's contents |
+| `get-progressive-overload-report` | Top-set/e1RM trend for one exercise, by session |
 
 Weights are kilograms. Workout sets accept RPE (6-10); routine sets accept
 `rep_range` targets. Responses are trimmed (no null noise) to keep context lean.
 
-Coming next: bodybuilding-focused analysis tools.
+### Analysis (v0.3)
+
+Server-side aggregation tools that pre-crunch training metrics instead of making the LLM
+re-derive them from raw workout history.
+
+- **`get-progressive-overload-report`** — "Is exercise X progressing?" Fetches
+  `GET /v1/exercise_history/{exerciseTemplateId}` over a `weeks`-long window (default 12,
+  1-52), groups the logged sets by session (workout), and reports per session: top working-set
+  weight, best estimated 1-rep max (e1RM), working-set count, and tonnage. Also returns an
+  overall `trend` (first vs. last session e1RM, delta, % change, and the window's peak e1RM).
+  Warmup sets are excluded from every metric — only working sets (`normal`/`failure`/`dropset`)
+  count. e1RM uses the Epley formula: `weight_kg * (1 + reps / 30)`.
+
+More analysis tools (volume-by-muscle-group, training-frequency) are coming next.
 
 ## Development
 
