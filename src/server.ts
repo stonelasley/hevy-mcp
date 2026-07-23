@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { HevyClient } from "./client.js";
+import { registerExerciseTemplateTools } from "./tools/exercise-templates.js";
 import { registerRoutineTools } from "./tools/routines.js";
 import { registerUserTools } from "./tools/user.js";
 import { registerWorkoutTools } from "./tools/workouts.js";
@@ -14,5 +15,6 @@ export function createServer(client: HevyClient): McpServer {
   registerUserTools(server, client);
   registerWorkoutTools(server, client);
   registerRoutineTools(server, client);
+  registerExerciseTemplateTools(server, client);
   return server;
 }

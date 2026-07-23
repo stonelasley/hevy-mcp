@@ -49,12 +49,15 @@ Add to `claude_desktop_config.json`:
 | `get-routine` | One routine with prescribed sets |
 | `create-routine` | Create a routine |
 | `update-routine` | Replace a routine's contents |
+| `list-exercise-templates` | Exercise library (built-in + custom), `limit` up to 100 |
+| `get-exercise-template` | One exercise template by ID |
+| `create-exercise-template` | Create a custom exercise template |
 
 Weights are kilograms. Workout sets accept RPE (6-10); routine sets accept
 `rep_range` targets. Responses are trimmed (no null noise) to keep context lean.
 
-Coming next: exercise templates, routine folders, exercise history, body
-measurements — then bodybuilding-focused analysis tools.
+Coming next: routine folders, exercise history, body measurements — then
+bodybuilding-focused analysis tools.
 
 ## Development
 
