@@ -56,12 +56,15 @@ Add to `claude_desktop_config.json`:
 | `get-routine-folder` | One routine folder by ID |
 | `create-routine-folder` | Create a routine folder |
 | `get-exercise-history` | Every logged set for one exercise, across workouts (progression analysis) |
+| `list-body-measurements` | Logged body measurements (`limit` up to 100) |
+| `get-body-measurement` | One measurement entry by date |
+| `create-body-measurement` | Log a new measurement entry for a date |
+| `update-body-measurement` | Replace a measurement entry's contents |
 
 Weights are kilograms. Workout sets accept RPE (6-10); routine sets accept
 `rep_range` targets. Responses are trimmed (no null noise) to keep context lean.
 
-Coming next: body measurements — then
-bodybuilding-focused analysis tools.
+Coming next: bodybuilding-focused analysis tools.
 
 ## Development
 
