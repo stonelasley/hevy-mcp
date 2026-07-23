@@ -1,8 +1,149 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { epley1RM, isWorkingSet, weeksToWindow } from "../analysis/index.js";
+import {
+  buildPrimaryMuscleMap,
+  epley1RM,
+  fetchWorkoutsSince,
+  isWorkingSet,
+  isoWeek,
+  weeksToWindow,
+} from "../analysis/index.js";
 import type { HevyClient } from "../client.js";
 import { respond } from "../tool-helpers.js";
+
+const UNKNOWN_MUSCLE_GROUP = "unknown";
+
+interface WorkoutSet {
+  type?: string | null;
+  weight_kg?: number | null;
+  reps?: number | null;
+  [key: string]: unknown;
+}
+
+interface WorkoutExercise {
+  exercise_template_id?: string | null;
+  sets?: WorkoutSet[];
+  [key: string]: unknown;
+}
+
+interface Workout {
+  start_time?: string;
+  exercises?: WorkoutExercise[];
+  [key: string]: unknown;
+}
+
+interface WeekBucket {
+  sets: number;
+  tonnage_kg: number;
+}
+
+interface MuscleGroupWeek {
+  week: string;
+  sets: number;
+  tonnage_kg: number;
+}
+
+interface MuscleGroupSummary {
+  muscle_group: string;
+  weekly_avg_sets: number;
+  weekly_avg_tonnage_kg: number;
+  per_week: MuscleGroupWeek[];
+}
+
+/** Collect every distinct exercise_template_id referenced across a set of workouts. */
+function collectTemplateIds(workouts: Workout[]): string[] {
+  const ids = new Set<string>();
+  for (const workout of workouts) {
+    for (const exercise of workout.exercises ?? []) {
+      if (typeof exercise.exercise_template_id === "string") {
+        ids.add(exercise.exercise_template_id);
+      }
+    }
+  }
+  return [...ids];
+}
+
+/** Bucket working sets by (muscle_group, ISO week), summing set counts and tonnage. */
+function buildVolumeBuckets(
+  workouts: Workout[],
+  muscleMap: Map<string, string>,
+): Map<string, Map<string, WeekBucket>> {
+  const byMuscleGroup = new Map<string, Map<string, WeekBucket>>();
+
+  for (const workout of workouts) {
+    const startTime = workout.start_time;
+    if (typeof startTime !== "string") continue;
+    const week = isoWeek(startTime);
+
+    for (const exercise of workout.exercises ?? []) {
+      const templateId = exercise.exercise_template_id;
+      const muscleGroup =
+        (typeof templateId === "string"
+          ? muscleMap.get(templateId)
+          : undefined) ?? UNKNOWN_MUSCLE_GROUP;
+
+      for (const set of exercise.sets ?? []) {
+        if (!isWorkingSet(set)) continue;
+
+        let weekMap = byMuscleGroup.get(muscleGroup);
+        if (!weekMap) {
+          weekMap = new Map<string, WeekBucket>();
+          byMuscleGroup.set(muscleGroup, weekMap);
+        }
+        let bucket = weekMap.get(week);
+        if (!bucket) {
+          bucket = { sets: 0, tonnage_kg: 0 };
+          weekMap.set(week, bucket);
+        }
+        bucket.sets += 1;
+        const weight = typeof set.weight_kg === "number" ? set.weight_kg : null;
+        const reps = typeof set.reps === "number" ? set.reps : null;
+        if (weight !== null && reps !== null) {
+          bucket.tonnage_kg += weight * reps;
+        }
+      }
+    }
+  }
+
+  return byMuscleGroup;
+}
+
+/** Summarize per-muscle-group buckets into the tool's output shape: weekly averages over the
+ * full requested window (not just weeks with data), sorted most-trained first. */
+function summarizeVolume(
+  byMuscleGroup: Map<string, Map<string, WeekBucket>>,
+  weeks: number,
+): MuscleGroupSummary[] {
+  const summaries: MuscleGroupSummary[] = [];
+
+  for (const [muscleGroup, weekMap] of byMuscleGroup) {
+    let totalSets = 0;
+    let totalTonnage = 0;
+    const perWeek: MuscleGroupWeek[] = [];
+
+    for (const [week, bucket] of weekMap) {
+      totalSets += bucket.sets;
+      totalTonnage += bucket.tonnage_kg;
+      perWeek.push({
+        week,
+        sets: bucket.sets,
+        tonnage_kg: round1(bucket.tonnage_kg),
+      });
+    }
+
+    perWeek.sort((a, b) => a.week.localeCompare(b.week));
+
+    summaries.push({
+      muscle_group: muscleGroup,
+      weekly_avg_sets: round1(totalSets / weeks),
+      weekly_avg_tonnage_kg: round1(totalTonnage / weeks),
+      per_week: perWeek,
+    });
+  }
+
+  summaries.sort((a, b) => b.weekly_avg_sets - a.weekly_avg_sets);
+  return summaries;
+}
 
 interface HistoryEntry {
   workout_id: string;
@@ -194,6 +335,55 @@ export function registerAnalysisTools(
       }),
   );
 
-  // PRs C and D add more server.registerTool(...) calls here (get-volume-by-muscle-group,
-  // get-training-frequency).
+  server.registerTool(
+    "get-volume-by-muscle-group",
+    {
+      title: "Get volume by muscle group",
+      description:
+        "How many working sets / how much tonnage per muscle group per week? A volume-landmark " +
+        "check across recent training. Counts working sets only (normal/failure/dropset) — " +
+        "warmup sets are excluded. Tonnage is external weight_kg x reps only, summed per set " +
+        "when both are present; bodyweight lifts (no weight_kg) still count as sets but " +
+        "contribute 0 tonnage. Each exercise is attributed to its primary_muscle_group (fetched " +
+        "per distinct exercise_template_id); exercises with no template mapping are bucketed " +
+        "under 'unknown' rather than dropped. Weeks use ISO-8601 (Mon-Sun) labels. " +
+        "weekly_avg_sets/weekly_avg_tonnage_kg are totals divided by the full requested `weeks` " +
+        "window (not just weeks with data), so they're comparable to published volume " +
+        "landmarks. If coverage.truncated is true, the workout history fetch hit its page cap " +
+        "before reaching the full window, so the window may be under-covered.",
+      inputSchema: {
+        weeks: z
+          .number()
+          .int()
+          .min(1)
+          .max(52)
+          .default(8)
+          .describe("Lookback window in weeks (1-52, default 8)"),
+      },
+    },
+    ({ weeks }) =>
+      respond(async () => {
+        const { startIso } = weeksToWindow(weeks);
+        const { workouts, coverage } = await fetchWorkoutsSince(client, {
+          startIso,
+        });
+
+        const templateIds = collectTemplateIds(workouts as Workout[]);
+        const muscleMap = await buildPrimaryMuscleMap(client, templateIds);
+
+        const byMuscleGroup = buildVolumeBuckets(
+          workouts as Workout[],
+          muscleMap,
+        );
+        const summaries = summarizeVolume(byMuscleGroup, weeks);
+
+        return {
+          weeks,
+          by_muscle_group: summaries,
+          coverage,
+        };
+      }),
+  );
+
+  // PR D adds more server.registerTool(...) calls here (get-training-frequency).
 }
