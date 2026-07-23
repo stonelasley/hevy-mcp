@@ -9,7 +9,7 @@ import { registerRoutineTools } from "./tools/routines.js";
 import { registerUserTools } from "./tools/user.js";
 import { registerWorkoutTools } from "./tools/workouts.js";
 
-export const SERVER_VERSION = "0.1.0"; // keep in sync with package.json
+export const SERVER_VERSION = "0.3.0"; // keep in sync with package.json
 
 export function createServer(client: HevyClient): McpServer {
   const server = new McpServer({

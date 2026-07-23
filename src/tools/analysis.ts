@@ -145,6 +145,108 @@ function summarizeVolume(
   return summaries;
 }
 
+interface PerWeekSessions {
+  week: string;
+  sessions: number;
+}
+
+interface MuscleGroupFrequency {
+  muscle_group: string;
+  avg_days_per_week: number;
+}
+
+interface FrequencyData {
+  sessionsByWeek: Map<string, Set<string>>; // ISO week -> set of distinct workout ids
+  muscleDays: Map<string, Set<string>>; // muscle_group -> set of distinct calendar dates ("YYYY-MM-DD")
+}
+
+/** Bucket distinct workouts by ISO week (for session counts) and distinct (muscle_group, day)
+ * hits (for training-frequency-per-muscle). A muscle is "hit" on a calendar day if at least one
+ * working set that day, in any workout, targets that muscle's primary group. */
+function buildFrequencyData(
+  workouts: Workout[],
+  muscleMap: Map<string, string>,
+): FrequencyData {
+  const sessionsByWeek = new Map<string, Set<string>>();
+  const muscleDays = new Map<string, Set<string>>();
+
+  workouts.forEach((workout, index) => {
+    const startTime = workout.start_time;
+    if (typeof startTime !== "string") return;
+    const week = isoWeek(startTime);
+    const day = startTime.slice(0, 10);
+    const workoutId =
+      typeof workout.id === "string" ? workout.id : `#${index}:${startTime}`;
+
+    let weekSet = sessionsByWeek.get(week);
+    if (!weekSet) {
+      weekSet = new Set<string>();
+      sessionsByWeek.set(week, weekSet);
+    }
+    weekSet.add(workoutId);
+
+    const muscleGroupsHit = new Set<string>();
+    for (const exercise of workout.exercises ?? []) {
+      const templateId = exercise.exercise_template_id;
+      const muscleGroup =
+        (typeof templateId === "string"
+          ? muscleMap.get(templateId)
+          : undefined) ?? UNKNOWN_MUSCLE_GROUP;
+
+      const hasWorkingSet = (exercise.sets ?? []).some((set) =>
+        isWorkingSet(set),
+      );
+      if (hasWorkingSet) {
+        muscleGroupsHit.add(muscleGroup);
+      }
+    }
+
+    for (const muscleGroup of muscleGroupsHit) {
+      let daySet = muscleDays.get(muscleGroup);
+      if (!daySet) {
+        daySet = new Set<string>();
+        muscleDays.set(muscleGroup, daySet);
+      }
+      daySet.add(day);
+    }
+  });
+
+  return { sessionsByWeek, muscleDays };
+}
+
+/** Summarize frequency data into the tool's output shape: ascending per-week session counts,
+ * and muscle-group frequency (avg distinct training days/week) sorted most-trained first. */
+function summarizeFrequency(
+  { sessionsByWeek, muscleDays }: FrequencyData,
+  weeks: number,
+): {
+  weekly_sessions_avg: number;
+  per_week: PerWeekSessions[];
+  muscle_group_frequency: MuscleGroupFrequency[];
+} {
+  const perWeek: PerWeekSessions[] = [...sessionsByWeek.entries()]
+    .map(([week, ids]) => ({ week, sessions: ids.size }))
+    .sort((a, b) => a.week.localeCompare(b.week));
+
+  const totalDistinctWorkouts = perWeek.reduce(
+    (sum, { sessions }) => sum + sessions,
+    0,
+  );
+
+  const muscleGroupFrequency: MuscleGroupFrequency[] = [...muscleDays.entries()]
+    .map(([muscle_group, days]) => ({
+      muscle_group,
+      avg_days_per_week: round1(days.size / weeks),
+    }))
+    .sort((a, b) => b.avg_days_per_week - a.avg_days_per_week);
+
+  return {
+    weekly_sessions_avg: round1(totalDistinctWorkouts / weeks),
+    per_week: perWeek,
+    muscle_group_frequency: muscleGroupFrequency,
+  };
+}
+
 interface HistoryEntry {
   workout_id: string;
   workout_start_time: string;
@@ -385,5 +487,58 @@ export function registerAnalysisTools(
       }),
   );
 
-  // PR D adds more server.registerTool(...) calls here (get-training-frequency).
+  server.registerTool(
+    "get-training-frequency",
+    {
+      title: "Get training frequency",
+      description:
+        "How many sessions per week, and how often is each muscle group trained? Pages " +
+        "`GET /v1/workouts` over a `weeks`-long window (default 8, 1-52). `sessions` per ISO-8601 " +
+        "week (and `weekly_sessions_avg`) count DISTINCT workouts — a training session, not sets. " +
+        "For each muscle group, `avg_days_per_week` counts DISTINCT calendar days on which at " +
+        "least one working set (`normal`/`failure`/`dropset`; warmups excluded) targeted that " +
+        "muscle's primary group — training that muscle twice in one day still counts as one day. " +
+        "Each exercise is attributed to its primary_muscle_group (fetched per distinct " +
+        "exercise_template_id); exercises with no template mapping are bucketed under 'unknown' " +
+        "rather than dropped. All averages (`weekly_sessions_avg`, `avg_days_per_week`) are " +
+        "totals divided by the full requested `weeks` window (not just weeks with data). " +
+        "`muscle_group_frequency` is sorted most-trained first. If coverage.truncated is true, " +
+        "the workout history fetch hit its page cap before reaching the full window, so the " +
+        "window may be under-covered.",
+      inputSchema: {
+        weeks: z
+          .number()
+          .int()
+          .min(1)
+          .max(52)
+          .default(8)
+          .describe("Lookback window in weeks (1-52, default 8)"),
+      },
+    },
+    ({ weeks }) =>
+      respond(async () => {
+        const { startIso } = weeksToWindow(weeks);
+        const { workouts, coverage } = await fetchWorkoutsSince(client, {
+          startIso,
+        });
+
+        const templateIds = collectTemplateIds(workouts as Workout[]);
+        const muscleMap = await buildPrimaryMuscleMap(client, templateIds);
+
+        const frequencyData = buildFrequencyData(
+          workouts as Workout[],
+          muscleMap,
+        );
+        const { weekly_sessions_avg, per_week, muscle_group_frequency } =
+          summarizeFrequency(frequencyData, weeks);
+
+        return {
+          weeks,
+          weekly_sessions_avg,
+          per_week,
+          muscle_group_frequency,
+          coverage,
+        };
+      }),
+  );
 }
