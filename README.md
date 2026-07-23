@@ -34,7 +34,7 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
-## Tools (v0.1)
+## Tools (v0.3)
 
 | Tool | Description |
 | --- | --- |
@@ -62,6 +62,7 @@ Add to `claude_desktop_config.json`:
 | `update-body-measurement` | Replace a measurement entry's contents |
 | `get-progressive-overload-report` | Top-set/e1RM trend for one exercise, by session |
 | `get-volume-by-muscle-group` | Working sets/tonnage per muscle group per week |
+| `get-training-frequency` | Sessions per week and days/week trained per muscle group |
 
 Weights are kilograms. Workout sets accept RPE (6-10); routine sets accept
 `rep_range` targets. Responses are trimmed (no null noise) to keep context lean.
@@ -91,7 +92,16 @@ re-derive them from raw workout history.
   landmarks) plus a per-week breakdown, sorted most-trained first. `coverage.truncated: true`
   means the workout fetch hit its page cap before covering the full window.
 
-More analysis tools (training-frequency) are coming next.
+- **`get-training-frequency`** — "How many sessions per week, and how often do I train each
+  muscle group?" Pages `GET /v1/workouts` over a `weeks`-long window (default 8, 1-52).
+  `sessions`/`weekly_sessions_avg` count distinct workouts per ISO-8601 week. For each muscle
+  group, `avg_days_per_week` counts distinct calendar days with at least one working set
+  targeting that muscle's primary group (warmups excluded; training a muscle twice in one day
+  still counts as one day). Averages are totals divided by the full requested `weeks` window.
+  `muscle_group_frequency` is sorted most-trained first.
+
+v0.3 completes the bodybuilding analysis layer (progressive overload, volume, and frequency).
+Roadmap: MCP prompts for guided workflows, and body-composition analytics.
 
 ## Development
 
