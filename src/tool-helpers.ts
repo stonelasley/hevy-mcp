@@ -1,4 +1,13 @@
+import { z } from "zod";
 import { trim } from "./trim.js";
+
+export const limitParam = z
+  .number()
+  .int()
+  .min(1)
+  .max(100)
+  .default(10)
+  .describe("Maximum number of items to return (1-100, default 10)");
 
 export interface ToolResult {
   content: Array<{ type: "text"; text: string }>;

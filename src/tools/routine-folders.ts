@@ -1,15 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { HevyClient } from "../client.js";
-import { respond } from "../tool-helpers.js";
-
-const limitParam = z
-  .number()
-  .int()
-  .min(1)
-  .max(100)
-  .default(10)
-  .describe("Maximum number of items to return (1-100, default 10)");
+import { limitParam, respond } from "../tool-helpers.js";
 
 export function registerRoutineFolderTools(
   server: McpServer,
