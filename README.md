@@ -61,6 +61,7 @@ Add to `claude_desktop_config.json`:
 | `create-body-measurement` | Log a new measurement entry for a date |
 | `update-body-measurement` | Replace a measurement entry's contents |
 | `get-progressive-overload-report` | Top-set/e1RM trend for one exercise, by session |
+| `get-volume-by-muscle-group` | Working sets/tonnage per muscle group per week |
 
 Weights are kilograms. Workout sets accept RPE (6-10); routine sets accept
 `rep_range` targets. Responses are trimmed (no null noise) to keep context lean.
@@ -78,7 +79,19 @@ re-derive them from raw workout history.
   Warmup sets are excluded from every metric — only working sets (`normal`/`failure`/`dropset`)
   count. e1RM uses the Epley formula: `weight_kg * (1 + reps / 30)`.
 
-More analysis tools (volume-by-muscle-group, training-frequency) are coming next.
+- **`get-volume-by-muscle-group`** — "How many working sets / how much tonnage per muscle
+  group per week?" (a volume-landmark check). Pages `GET /v1/workouts` over a `weeks`-long
+  window (default 8, 1-52), attributes each working set to its exercise's primary muscle group
+  (via `GET /v1/exercise_templates/{id}`, one fetch per distinct exercise used), and buckets
+  sets/tonnage by ISO-8601 week. Only working sets (`normal`/`failure`/`dropset`) count — warmups
+  are excluded. Tonnage is external `weight_kg × reps` only (bodyweight lifts still count as
+  sets, at 0 tonnage). Exercises with no known muscle-group mapping are bucketed as `"unknown"`
+  rather than dropped. Reports each muscle group's `weekly_avg_sets`/`weekly_avg_tonnage_kg`
+  (averaged over the full requested window, so they're comparable to published volume
+  landmarks) plus a per-week breakdown, sorted most-trained first. `coverage.truncated: true`
+  means the workout fetch hit its page cap before covering the full window.
+
+More analysis tools (training-frequency) are coming next.
 
 ## Development
 
